@@ -25,6 +25,11 @@ typedef struct {
     long long total_steps;     
 } SimulationState;
 
+typedef struct {
+    double *table;  // Pointer to precomputed exp(-2 * beta * i) values
+    int size;       // Total size (2 * dim + 1)
+} LookUpTable;
+
 Lattice *initiateLattice(int L, int dim);
 void freeLattice(Lattice *lattice);
 
@@ -32,5 +37,8 @@ void rng_init(RNGState *rng, uint64_t initstate, uint64_t initseq);
 uint32_t rng_next(RNGState *rng);
 double rng_next_double(RNGState *rng);
 
+static inline double lut_get(const LookUpTable *lut, int index) {
+    return lut->table[index];
+}
 
 #endif

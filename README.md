@@ -133,7 +133,7 @@ void FUNC_NAME(Lattice *lat, SPIN_TYPE *spins, SimulationState *state,          
 ### Phase 1: Core Foundation & Benchmarking Setup
 * [x] Build flat `Lattice` structure generator for 1D and 2D Square topologies.
 * [x] Implement high-performance, thread-safe PRNG module (`RNGState`).
-* [ ] Implement baseline sequential single-threaded **Ising Model** with **Metropolis** updates.
+* [x] Implement baseline sequential single-threaded **Ising Model** with **Metropolis** updates.
 * [ ] Build verification tools (compare exact analytical solutions for 2D Ising $T_c \approx 2.2691$).
 
 ### Phase 2: Performance & Parallelization

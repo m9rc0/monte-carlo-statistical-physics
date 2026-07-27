@@ -1,5 +1,6 @@
 #include "../include/coreFunctions.h"
 #include "../include/ising.h"
+#include "../include/metropolis.h"
 #include <time.h>
 #include <stdlib.h>
 #include <math.h>
@@ -40,15 +41,67 @@ void freeIsingLattice(IsingLattice *isingLattice)
   free(isingLattice);
 }
 
-double *buildLUT(int dim, double beta)
-{
-  double *lut;
-  // calcolo solo i valori di exp()
-  lut = malloc((2*dim+1)*sizeof(double));
+LookUpTable *build_lut(int dim, double beta) {
+    LookUpTable *lut = malloc(sizeof(LookUpTable));
+    if (!lut) return NULL;
 
-  for (int i = 0; i < 2*dim+1; i++)
-    {
-      lut[i] = exp(-2*beta*i);
+    lut->size = 2 * dim + 1;
+    lut->table = malloc(lut->size * sizeof(double));
+    if (!lut->table) {
+        free(lut);
+        return NULL;
     }
-  return lut;
+
+    for (int i = 0; i < lut->size; i++) {
+        lut->table[i] = exp(-2.0 * beta * i);
+    }
+
+    return lut;
 }
+
+
+// Memory cleanup helper
+void free_lut(LookUpTable *lut) {
+    if (!lut) return;
+    free(lut->table);
+    free(lut);
+}
+
+  
+double calculateMagnetizationIsing(IsingLattice *lattice)
+{
+  double m = 0;
+  int num_sites = lattice->lattice->num_sites;
+  for (int i = 0; i < num_sites; i++)
+    {
+      m += (double)lattice->spins[i];
+    }
+
+  return m/((double)num_sites);
+}
+
+double calculateEnergyIsing(IsingLattice *lattice)
+{
+  double e = 0;
+  int num_sites = lattice->lattice->num_sites;
+  int nNeighbours = lattice->lattice->nNeighbours;
+  int neighbour_sum, index; 
+  for (int i = 0; i < num_sites; i++)
+    {
+      neighbour_sum = 0;
+      for (int j = 0; j < nNeighbours; j++)
+	{
+	  index = lattice->lattice->adjacencyList[i*nNeighbours+j];
+	  neighbour_sum += lattice->spins[index];
+	}
+      e += lattice->spins[i]*neighbour_sum;
+    }
+  return 0.5*e/((double)num_sites);
+}
+
+DEFINE_METROPOLIS_SWEEP(
+    metropolis_sweep_ising,
+    int8_t,
+    ising_delta_e,
+    ising_flip
+)
