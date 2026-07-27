@@ -12,15 +12,13 @@ To maximize cache locality and maintain model-agnostic code, all spatial geometr
 ### Core Data Structures
 
 ```c
-// 1. Geometry & Topology
-typedef struct {
-    int num_sites;              // Total number of spins N
-    int coord_num;              // Coordination number z (e.g., 4 for 2D square lattice)
-    int *neighbors;             // Flat array of size [N * coord_num]. 
-                                // Site i's k-th neighbor is at: neighbors[i * coord_num + k]
-    int *sublattice;            // Optional: Array of size N storing parity (0 for black, 1 for white)
+// Geometry of the lattice
+typedef struct { 
+  int num_sites; // could be changed to account for anisotropic lattices
+  int nNeighbours;
+  int *adjacencyList; has dim [num_sites*nNeighbours]
+  // int *subLattice; // has to be added for parallelization 
 } Lattice;
-
 // 2. Thread-Safe Random Number Generator
 typedef struct {
     uint64_t state;
@@ -39,7 +37,7 @@ typedef struct {
 
 ### Basic Utility Functions
 
-* `Lattice* lattice_create_sq2d(int L)`: Allocates and precomputes the adjacency list (with periodic boundary conditions) and checkerboard sub-lattice assignments.
+* `Lattice *initiateLattice(int L, int dim)`: Allocates and precomputes the adjacency list (with periodic boundary conditions) and checkerboard sub-lattice assignments.
 * `void lattice_free(Lattice *lat)`: Cleanly deallocates topology structures.
 * `uint32_t rng_next(RNGState *rng)` / `double rng_next_double(RNGState *rng)`: Fast, inlineable pseudo-random number generator outputs in $[0, 1)$.
 * `void measure_observables(...)`: Accumulates energy, energy squared, magnetization, and magnetic susceptibility.
@@ -133,8 +131,8 @@ void FUNC_NAME(Lattice *lat, SPIN_TYPE *spins, SimulationState *state,          
 ## 5. Development Roadmap
 
 ### Phase 1: Core Foundation & Benchmarking Setup
-* [ ] Build flat `Lattice` structure generator for 1D and 2D Square topologies.
-* [ ] Implement high-performance, thread-safe PRNG module (`RNGState`).
+* [x] Build flat `Lattice` structure generator for 1D and 2D Square topologies.
+* [x] Implement high-performance, thread-safe PRNG module (`RNGState`).
 * [ ] Implement baseline sequential single-threaded **Ising Model** with **Metropolis** updates.
 * [ ] Build verification tools (compare exact analytical solutions for 2D Ising $T_c \approx 2.2691$).
 
@@ -155,7 +153,5 @@ void FUNC_NAME(Lattice *lat, SPIN_TYPE *spins, SimulationState *state,          
 * [ ] Implement **Wang-Landau Sampling** (flat histogram tracking, automatic modification factor reduction).
 * [ ] Add **Replica Exchange Wang-Landau (REWL)** for multi-core energy window partitioning.
 
-### Phase 5: Production Readiness & Tooling
-* [ ] Standardize CLI parameter parser (configuring $L$, $T$, sweeps, algorithms via configuration files).
-* [ ] Implement binary state snapshot export/import (checkpoint restart support).
-* [ ] Write automated benchmark suite verifying critical exponents across models.
+### Additional
+* [ ] Add support for **anisotropic lattices** 
