@@ -1,7 +1,7 @@
 # 1. Compiler and Flags
-CC = gcc
+CC = gcc-16
 # -Iinclude tells the compiler to look in the include/ folder for .h files
-CFLAGS = -Wall -Wextra -Iinclude -g -O3
+CFLAGS = -Wall -Wextra -Iinclude -g -O3 -fopenmp
 
 # 2. Directories
 SRC_DIR = src

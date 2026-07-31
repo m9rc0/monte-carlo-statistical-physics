@@ -16,10 +16,9 @@ To maximize cache locality and maintain model-agnostic code, all spatial geometr
 typedef struct { 
   int num_sites; // could be changed to account for anisotropic lattices
   int nNeighbours;
-  int *adjacencyList; has dim [num_sites*nNeighbours]
-  // int *subLattice; // has to be added for parallelization 
-} Lattice;
-// 2. Thread-Safe Random Number Generator
+  int *adjacencyList; // this records the positions of the neighbours in the lattice
+  int8_t *subLattice; // has to be added for parallelization 
+} Lattice;// 2. Thread-Safe Random Number Generator
 typedef struct {
     uint64_t state;
     uint64_t inc;
@@ -137,9 +136,9 @@ void FUNC_NAME(Lattice *lat, SPIN_TYPE *spins, SimulationState *state,          
 * [ ] Build verification tools (compare exact analytical solutions for 2D Ising $T_c \approx 2.2691$).
 
 ### Phase 2: Performance & Parallelization
-* [ ] Implement **Checkerboard Domain Decomposition** for Metropolis.
-* [ ] Add OpenMP / Pthreads multi-threading support for checkerboard sweeps.
-* [ ] Implement **Look-Up Tables (LUT)** for discrete models to eliminate transcendentals in inner loops.
+* [x] Implement **Checkerboard Domain Decomposition** for Metropolis.
+* [x] Add OpenMP / Pthreads multi-threading support for checkerboard sweeps.
+* [x] Implement **Look-Up Tables (LUT)** for discrete models to eliminate transcendentals in inner loops.
 * [ ] Profile and optimize cache performance (L1/L2 cache hit optimization for vector registers).
 
 ### Phase 3: Model Expansion

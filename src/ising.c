@@ -41,7 +41,7 @@ void freeIsingLattice(IsingLattice *isingLattice)
   free(isingLattice);
 }
 
-LookUpTable *build_lut(int dim, double beta) {
+LookUpTable *build_lut_ising(int dim, double beta) {
     LookUpTable *lut = malloc(sizeof(LookUpTable));
     if (!lut) return NULL;
 
@@ -61,7 +61,7 @@ LookUpTable *build_lut(int dim, double beta) {
 
 
 // Memory cleanup helper
-void free_lut(LookUpTable *lut) {
+void free_lut_ising(LookUpTable *lut) {
     if (!lut) return;
     free(lut->table);
     free(lut);

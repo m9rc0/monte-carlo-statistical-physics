@@ -16,9 +16,8 @@ Lattice *initiateLattice(int L, int dim)
   nNeighbours = 2*dim;
   lattice->nNeighbours = nNeighbours;
   lattice->adjacencyList = malloc(lattice->num_sites*nNeighbours*sizeof(int));
-  
+  lattice->subLattice = calloc(lattice->num_sites, sizeof(int8_t));
   // main loop for initialization
-  
   for (int i = 0; i < lattice->num_sites; i++)
     {
       for (int j = 0; j < nNeighbours; j++)
@@ -55,8 +54,21 @@ Lattice *initiateLattice(int L, int dim)
               }
             }
         }
+      // Generalized checkerboard sublattice assignment
+      int coordinate_sum = 0;
+        int temp_index = i;
+        
+        // Extract the coordinate for each dimension and sum them
+        for (int d = 0; d < dim; d++) {
+	  coordinate_sum += (temp_index % L);
+            temp_index /= L; // Shift down to calculate the next dimension's coordinate
+        }
+        
+        // Assign parity: 0 for "black" sites, 1 for "white" sites
+        lattice->subLattice[i] = coordinate_sum % 2;
     }
-  
+
+
   return lattice;
 }
 
@@ -71,6 +83,11 @@ void freeLattice(Lattice *lattice)
         free(lattice->adjacencyList);
     }
 
+    if (lattice->subLattice != NULL)
+      {
+	free(lattice->subLattice);
+      }
+    
     // Free the main lattice structure
     free(lattice);
 }

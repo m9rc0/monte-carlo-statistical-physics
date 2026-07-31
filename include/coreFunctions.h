@@ -7,7 +7,7 @@ typedef struct {
   int num_sites; // could be changed to account for anisotropic lattices
   int nNeighbours;
   int *adjacencyList; // this records the positions of the neighbours in the lattice
-  // int *subLattice; // has to be added for parallelization 
+  int8_t *subLattice; // has to be added for parallelization 
 } Lattice;
 
 // Thread-Safe Random Number Generator

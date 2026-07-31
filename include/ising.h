@@ -10,8 +10,8 @@ typedef struct{
 
 IsingLattice *initiateIsinglattice(int L, int dim);
 void freeIsingLattice(IsingLattice *isingLattice);
-LookUpTable *build_lut(int dim, double beta);
-void free_lut(LookUpTable *lut);
+LookUpTable *build_lut_ising(int dim, double beta);
+void free_lut_ising(LookUpTable *lut);
 
 static inline double ising_delta_e(const int8_t *spins, const int *neighbors, int z, int current_spin) {
     int neighbor_sum = 0;
@@ -28,7 +28,7 @@ static inline int8_t ising_flip(int8_t current_spin) {
     return -current_spin;
 }
 
-void metropolis_sweep_ising(Lattice *lat, int8_t *spins, SimulationState *state, LookUpTable *lut, RNGState *rng, int parity);
+void metropolis_sweep_ising(Lattice *lat, int8_t *spins, SimulationState *state, LookUpTable *lut, RNGState *rngs, int8_t parity);
 
 double calculateMagnetizationIsing(IsingLattice *lattice);
 double calculateEnergyIsing(IsingLattice *lattice);
