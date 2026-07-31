@@ -9,14 +9,14 @@
 int main()
 {
   IsingLattice *l;
-  double T = 2.28;
+  double T = 2.3;
   int L = 500;
   l = initiateIsinglattice(L, 2);
   SimulationState state;
   LookUpTable *lut;
   
   state.temperature = T;
-  state.beta = 1/T;
+  state.beta = 1.0/T;
   state.total_steps = 0;
   state.magnetization = malloc(sizeof(double));
   state.magnetization[0] = calculateMagnetizationIsing(l);
@@ -36,7 +36,7 @@ int main()
   
   
   
-  for (int i = 0; i < 100000; i++)
+  for (int i = 0; i < 200000; i++)
     {
       metropolis_sweep_ising(l->lattice, l->spins, &state, lut, rngs, 0);
       metropolis_sweep_ising(l->lattice, l->spins, &state, lut, rngs, 1);

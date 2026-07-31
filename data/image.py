@@ -8,7 +8,7 @@
 import numpy as np
 import matplotlib.pyplot as plt
 
-spins = np.loadtxt('ising1000.txt')
+spins = np.loadtxt('ising500.txt')
 
 plt.imshow(spins, vmin = -1, vmax = 1, cmap = 'gray')
 

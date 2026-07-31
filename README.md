@@ -43,6 +43,15 @@ typedef struct {
 
 ---
 
+### Cache & Memory Optimizations
+
+To alleviate memory-bound bottlenecks without breaking the continuous graph topology required by non-local algorithms like Wolff, the library employs the following low-level memory strategies:
+
+* **Direct Index Arithmetic (Zero-Pointer Lookups):**
+  For regular grid topologies, relying on the generic `int *adjacencyList`[span_0](start_span)[span_0](end_span)[span_1](start_span)[span_1](end_span) requires a two-step indirect memory fetch. The CPU must first fetch the neighbor's index from RAM, and then use that index to fetch the actual spin value, which frequently triggers L1/L2 cache misses. By bypassing the adjacency list and calculating direct relative memory offsets (e.g., `i + 1`, `i - L`), the CPU's hardware prefetcher can effortlessly stream the memory into the L1 cache before the inner loop even requests it.
+  
+* **64-Byte Cache-Line Alignment:**
+  Standard `malloc` allocations[span_2](start_span)[span_2](end_span)[span_3](start_span)[span_3](end_span) do not guarantee that memory chunks align neatly with hardware cache boundaries. By allocating arrays like `int8_t *spins`[span_4](start_span)[span_4](end_span) using `aligned_alloc(64, padded_size)`, the library ensures that spin data perfectly maps to the 64-byte hardware cache lines of modern processors. This eliminates expensive cross-boundary split reads, maximizes byte density (loading exactly 64 spins per cache fetch), and safely enables SIMD auto-vectorization for sequential operations.
 ## 2. Algorithm-Specific Architecture
 
 ### A. Metropolis-Hastings (Checkerboard Parallelized)

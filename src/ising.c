@@ -45,7 +45,7 @@ LookUpTable *build_lut_ising(int dim, double beta) {
     LookUpTable *lut = malloc(sizeof(LookUpTable));
     if (!lut) return NULL;
 
-    lut->size = 2 * dim + 1;
+    lut->size = 4 * dim + 1;
     lut->table = malloc(lut->size * sizeof(double));
     if (!lut->table) {
         free(lut);
@@ -53,7 +53,7 @@ LookUpTable *build_lut_ising(int dim, double beta) {
     }
 
     for (int i = 0; i < lut->size; i++) {
-        lut->table[i] = exp(-2.0 * beta * i);
+        lut->table[i] = exp(-1.0*beta * i);
     }
 
     return lut;
