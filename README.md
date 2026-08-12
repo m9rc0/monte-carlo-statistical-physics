@@ -12,34 +12,51 @@ To maximize cache locality and maintain model-agnostic code, all spatial geometr
 ### Core Data Structures
 
 ```c
-// Geometry of the lattice
+// 1. Geometry of the lattice
 typedef struct { 
-  int num_sites; // could be changed to account for anisotropic lattices
-  int nNeighbours;
-  int *adjacencyList; // this records the positions of the neighbours in the lattice
-  int8_t *subLattice; // has to be added for parallelization 
-} Lattice;// 2. Thread-Safe Random Number Generator
+  int num_sites;        // Total number of lattice sites (L^dim)
+  int nNeighbours;      // Number of nearest neighbors per site (2 * dim)
+  int *adjacencyList;   // Positions of neighbours in memory (size: num_sites * nNeighbours)
+  int8_t *subLattice;   // Checkerboard sublattice assignments (0 for black, 1 for white)
+} Lattice;
+
+// 2. Thread-Safe Random Number Generator (PCG32 XSH RR)
 typedef struct {
     uint64_t state;
     uint64_t inc;
-} RNGState;                      // Fast PRNG (e.g., PCG32 or xoshiro256**)
+} RNGState;
 
 // 3. Simulation Control & Measurements
 typedef struct {
     double temperature;         // Temperature T
     double beta;                // Inverse temperature \beta = 1 / (k_B * T)
     double energy;              // Total current energy
-    double magnetization[3];    // Total current magnetization vector (up to 3D)
+    double *magnetization;      // Pointer to current magnetization components
     long long total_steps;      // Monte Carlo sweeps completed
 } SimulationState;
+
+// 4. Discrete Model Look-Up Table
+typedef struct {
+    double *table;              // Precomputed exp(-\beta * i) values
+    int size;                   // Table size (4 * dim + 1 for Ising model)
+} LookUpTable;
+
+// 5. Model-Specific Lattice Container (Ising Model)
+typedef struct {
+    Lattice *lattice;           // Pointer to underlying lattice geometry
+    int8_t *spins;              // Spin array (-1 or +1 for each site)
+} IsingLattice;
 ```
 
 ### Basic Utility Functions
 
-* `Lattice *initiateLattice(int L, int dim)`: Allocates and precomputes the adjacency list (with periodic boundary conditions) and checkerboard sub-lattice assignments.
-* `void lattice_free(Lattice *lat)`: Cleanly deallocates topology structures.
-* `uint32_t rng_next(RNGState *rng)` / `double rng_next_double(RNGState *rng)`: Fast, inlineable pseudo-random number generator outputs in $[0, 1)$.
-* `void measure_observables(...)`: Accumulates energy, energy squared, magnetization, and magnetic susceptibility.
+* `Lattice *initiateLattice(int L, int dim)`: Allocates and precomputes the adjacency list for $D$-dimensional hypercubic lattices with periodic boundary conditions and checkerboard sub-lattice assignments.
+* `void freeLattice(Lattice *lattice)`: Cleanly deallocates lattice topology structures.
+* `void rng_init(RNGState *rng, uint64_t initstate, uint64_t initseq)`: Initializes PCG32 PRNG with thread-unique state and sequence increment.
+* `uint32_t rng_next(RNGState *rng)` / `double rng_next_double(RNGState *rng)`: PCG32 pseudo-random number generator outputs in $[0, 2^{32}-1]$ or $[0, 1)$.
+* `IsingLattice *initiateIsinglattice(int L, int dim)` / `void freeIsingLattice(IsingLattice *isingLattice)`: Allocates and frees Ising spin model containers and random initial spin configuration.
+* `LookUpTable *build_lut_ising(int dim, double beta)` / `void free_lut_ising(LookUpTable *lut)`: Allocates and precomputes Metropolis acceptance probability lookup table of size $4 \times \text{dim} + 1$.
+* `double calculateMagnetizationIsing(IsingLattice *lattice)` / `double calculateEnergyIsing(IsingLattice *lattice)`: Computes instantaneous magnetization per spin and total energy per spin for the Ising model.
 
 ---
 
@@ -47,20 +64,24 @@ typedef struct {
 
 To alleviate memory-bound bottlenecks without breaking the continuous graph topology required by non-local algorithms like Wolff, the library employs the following low-level memory strategies:
 
-* **Direct Index Arithmetic (Zero-Pointer Lookups):**
-  For regular grid topologies, relying on the generic `int *adjacencyList`[span_0](start_span)[span_0](end_span)[span_1](start_span)[span_1](end_span) requires a two-step indirect memory fetch. The CPU must first fetch the neighbor's index from RAM, and then use that index to fetch the actual spin value, which frequently triggers L1/L2 cache misses. By bypassing the adjacency list and calculating direct relative memory offsets (e.g., `i + 1`, `i - L`), the CPU's hardware prefetcher can effortlessly stream the memory into the L1 cache before the inner loop even requests it.
+* **Contiguous Adjacency Array Lookups:**
+  Spatial neighbor indices are stored contiguously in `int *adjacencyList` (stride of `nNeighbours`), allowing sequential memory accesses during lattice sweeps. Bypassing on-the-fly coordinate decoding ensures CPU hardware prefetching can stream neighbor indices efficiently.
   
-* **64-Byte Cache-Line Alignment:**
-  Standard `malloc` allocations[span_2](start_span)[span_2](end_span)[span_3](start_span)[span_3](end_span) do not guarantee that memory chunks align neatly with hardware cache boundaries. By allocating arrays like `int8_t *spins`[span_4](start_span)[span_4](end_span) using `aligned_alloc(64, padded_size)`, the library ensures that spin data perfectly maps to the 64-byte hardware cache lines of modern processors. This eliminates expensive cross-boundary split reads, maximizes byte density (loading exactly 64 spins per cache fetch), and safely enables SIMD auto-vectorization for sequential operations.
+* **Target Optimizations (Planned):**
+  * *Direct Index Arithmetic:* Bypassing the `adjacencyList` entirely for regular hypercubic grids using direct offset arithmetic (`i + 1`, `i - L`) to eliminate indirect memory fetches.
+  * *64-Byte Cache-Line Alignment:* Using `aligned_alloc(64, padded_size)` to align arrays like `int8_t *spins` to CPU cache line boundaries, eliminating cross-boundary split reads and enabling SIMD auto-vectorization.
+
+---
+
 ## 2. Algorithm-Specific Architecture
 
-### A. Metropolis-Hastings (Checkerboard Parallelized)
+### A. Metropolis-Hastings (Checkerboard Parallelized with OpenMP)
 
 * **Data Structures:**
   * `LookUpTable`: A precalculated array for discrete models containing $e^{-\beta \Delta E}$ values to eliminate call costs to `exp()` in the inner loop.
 * **Specific Functions & Macros:**
-  * `SWEEP_METROPOLIS_CHECKERBOARD(spin_type, update_macro)`: A macro loop that runs two passes per sweep: first updating all "black" sites ($sublattice[i] == 0$), then synchronizing threads, then updating all "white" sites ($sublattice[i] == 1$).
-  * `bool metropolis_accept(double delta_E, double beta, RNGState *rng, LookUpTable *lut)`: Evaluates acceptance condition via LUT or fallback exponential function.
+  * `DEFINE_METROPOLIS_SWEEP(FUNC_NAME, SPIN_TYPE, DELTA_E_FUNC, UPDATE_FUNC)`: A macro generating thread-parallel sweep functions using OpenMP (`_Pragma("omp parallel")`). Sweeps operate in two checkerboard passes per sweep: first updating all "black" sites (`subLattice[i] == 0`), then synchronizing threads, then updating all "white" sites (`subLattice[i] == 1`). Each thread uses an independent `RNGState` (`rngs[tid]`).
+  * `static inline int ising_delta_e(...)` & `lut_get(lut, dE)`: Computes energy change $\Delta E$ and evaluates acceptance condition via LUT lookup or energy threshold ($dE \le 0$).
 
 ### B. Wolff Single-Cluster Algorithm
 
@@ -92,7 +113,7 @@ Different physics models demand distinct data representations and mathematical s
 
 ### Ising Model ($S_i \in \{-1, +1\}$)
 * **Memory Trick:** Use `int8_t` for each spin.
-* **LUT Optimization:** For a 2D square lattice ($z = 4$), the local energy sum $\sum S_j \in \{-4, -2, 0, 2, 4\}$. Thus, $\Delta E$ can only take 5 discrete values. Precompute $e^{-\beta \Delta E}$ into a fixed array of size 5. The inner loop evaluates updates with zero floating-point arithmetic.
+* **LUT Optimization:** For a $d$-dimensional hypercubic lattice ($z = 2d$), local energy change $\Delta E = 2 S_i \sum S_j$. For positive $\Delta E$, values take discrete integers up to $4d$. A precomputed `LookUpTable` of size $4 \text{dim} + 1$ stores $e^{-\beta \cdot i}$. Positive $\Delta E$ directly indexes `lut->table[dE]`, evaluating updates with zero transcendental floating-point arithmetic.
 
 ### Potts Model ($S_i \in \{0, 1, \dots, q-1\}$)
 * **Memory Trick:** Use `uint8_t` for $q \le 256$.
@@ -114,23 +135,34 @@ Different physics models demand distinct data representations and mathematical s
 
 ## 4. Macro Template Strategy (Zero Abstraction Overhead)
 
-To maintain compile-time optimization without duplicating code logic, algorithm loops are instantiated via C macros.
+To maintain compile-time optimization without duplicating code logic, algorithm loops are instantiated via C macros. Below is the OpenMP multi-threaded Metropolis sweep generator template:
 
 ```c
-// Example design pattern for a macro-generated Metropolis sweep
-#define DEFINE_METROPOLIS_SWEEP(FUNC_NAME, SPIN_TYPE, DELTA_E_FUNC, UPDATE_FUNC) \
-void FUNC_NAME(Lattice *lat, SPIN_TYPE *spins, SimulationState *state,           \
-               LookUpTable *lut, RNGState *rng, int parity) {                    \
-    int z = lat->coord_num;                                                       \
-    for (int i = 0; i < lat->num_sites; i++) {                                    \
-        if (lat->sublattice[i] != parity) continue;                               \
-        SPIN_TYPE current_spin = spins[i];                                        \
-        double dE = DELTA_E_FUNC(spins, lat->neighbors + i * z, z, current_spin); \
-        if (dE <= 0 || rng_next_double(rng) < lut_get(lut, dE)) {                 \
-            spins[i] = UPDATE_FUNC(current_spin);                                 \
-            state->energy += dE;                                                  \
+#define DEFINE_METROPOLIS_SWEEP(FUNC_NAME, SPIN_TYPE, DELTA_E_FUNC, UPDATE_FUNC)  \
+void FUNC_NAME(Lattice *lat, SPIN_TYPE *spins, SimulationState *state,            \
+               LookUpTable *lut, RNGState *rngs, int8_t parity) {                 \
+    int z = lat->nNeighbours;                                                     \
+    double sweep_dE = 0.0;                                                        \
+                                                                                  \
+    _Pragma("omp parallel")                                                       \
+    {                                                                             \
+        int tid = omp_get_thread_num();                                           \
+        RNGState *local_rng = &rngs[tid]; /* Independent RNG per thread */        \
+                                                                                  \
+        _Pragma("omp for reduction(+:sweep_dE)")                                  \
+        for (int i = 0; i < lat->num_sites; i++) {                                \
+            if (lat->subLattice[i] != parity) continue;                           \
+                                                                                  \
+            SPIN_TYPE current_spin = spins[i];                                    \
+            double dE = DELTA_E_FUNC(spins, lat->adjacencyList + i * z, z, current_spin); \
+                                                                                  \
+            if (dE <= 0 || rng_next_double(local_rng) < lut_get(lut, dE)) {       \
+                spins[i] = UPDATE_FUNC(current_spin);                             \
+                sweep_dE += dE;                                                   \
+            }                                                                     \
         }                                                                         \
     }                                                                             \
+    state->energy += sweep_dE;                                                    \
 }
 ```
 
@@ -139,19 +171,19 @@ void FUNC_NAME(Lattice *lat, SPIN_TYPE *spins, SimulationState *state,          
 ## 5. Development Roadmap
 
 ### Phase 1: Core Foundation & Benchmarking Setup
-* [x] Build flat `Lattice` structure generator for 1D and 2D Square topologies.
-* [x] Implement high-performance, thread-safe PRNG module (`RNGState`).
-* [x] Implement baseline sequential single-threaded **Ising Model** with **Metropolis** updates.
+* [x] Build flat `Lattice` structure generator for $D$-dimensional hypercubic topologies (`initiateLattice`).
+* [x] Implement high-performance, thread-safe PRNG module (`RNGState` using PCG32 XSH RR).
+* [x] Implement baseline single-threaded & multi-threaded **Ising Model** with **Metropolis** updates.
 * [ ] Build verification tools (compare exact analytical solutions for 2D Ising $T_c \approx 2.2691$).
 
 ### Phase 2: Performance & Parallelization
-* [x] Implement **Checkerboard Domain Decomposition** for Metropolis.
-* [x] Add OpenMP / Pthreads multi-threading support for checkerboard sweeps.
-* [x] Implement **Look-Up Tables (LUT)** for discrete models to eliminate transcendentals in inner loops.
-* [ ] Profile and optimize cache performance (L1/L2 cache hit optimization for vector registers).
+* [x] Implement **Checkerboard Domain Decomposition** for Metropolis sweeps.
+* [x] Add OpenMP multi-threading support with per-thread RNGs and parallel reductions for checkerboard sweeps.
+* [x] Implement **Look-Up Tables (LUT)** for discrete models (`build_lut_ising`) to eliminate transcendentals in inner loops.
+* [ ] Profile and optimize cache performance (direct index arithmetic & 64-byte cache-line alignment).
 
 ### Phase 3: Model Expansion
-* [ ] Implement **$q$-state Potts Model** (using discrete integer updates and delta-functions).
+* [x] Implement **$q$-state Potts Model** (using discrete integer updates and delta-functions in `potts.h` / `potts.c`).
 * [ ] Implement **XY Model** (continuous angles, trigonometric/SIMD handling).
 * [ ] Implement **Heisenberg Model** (3D vector math, Marsaglia sphere sampling).
 
@@ -162,4 +194,4 @@ void FUNC_NAME(Lattice *lat, SPIN_TYPE *spins, SimulationState *state,          
 * [ ] Add **Replica Exchange Wang-Landau (REWL)** for multi-core energy window partitioning.
 
 ### Additional
-* [ ] Add support for **anisotropic lattices** 
+* [ ] Add support for **anisotropic lattices**

@@ -103,3 +103,7 @@ share/python-wheels/
 # Jupyter Notebook
 # ---------------------------------------------------
 .ipynb_checkpoints/
+
+# Build outputs
+bin/
+obj/
